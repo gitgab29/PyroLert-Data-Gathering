@@ -27,6 +27,7 @@ import argparse
 import csv
 import os
 import re
+import shutil
 import sys
 import time
 import threading
@@ -34,6 +35,9 @@ from datetime import datetime
 from pathlib import Path
 
 import serial  # pip install pyserial
+
+# Enable ANSI escape codes on Windows consoles (cmd.exe / older terminals)
+os.system("")
 
 try:
     import msvcrt  # Windows-only, for non-blocking key reads
@@ -279,12 +283,14 @@ def main():
             sample_count += 1
             label_counts[current_label] = label_counts.get(current_label, 0) + 1
 
-            # Single-line status with all sensor readings (using CF=1 PM values)
-            warm = "WARM   " if parsed["warmed_up"] else f"WARM{parsed['esp_uptime_s']:>3d}s"
-            pms_ok = "OK " if parsed["pms_valid"] else "BAD"
+            # Single-line status that updates in place (using CF=1 PM values).
+            # Compact so it fits on one terminal line; truncate to terminal width
+            # so it never wraps (wrapping would defeat \r overwriting).
+            warm = "WARM" if parsed["warmed_up"] else f"W{parsed['esp_uptime_s']:>3d}s"
+            pms_ok = "OK" if parsed["pms_valid"] else "BAD"
 
             status = (
-                f"\r[{warm}] #{sample_count:05d} | "
+                f"[{warm}] #{sample_count:05d} | "
                 f"MQ135={parsed['mq135']:4d} "
                 f"MQ4={parsed['mq4']:4d} "
                 f"MQ5={parsed['mq5']:4d} "
@@ -297,10 +303,12 @@ def main():
                 f"PM2.5={parsed['pm2_5_cf1']:4d} "
                 f"PM10={parsed['pm10_cf1']:4d} "
                 f"p0.3={parsed['pcnt_0_3um']:5d} "
-                f"[{pms_ok}] | "
-                f"{current_label:<8s}"
+                f"[{pms_ok}] | {current_label}"
             )
-            sys.stdout.write(status + "   ")
+            term_width = shutil.get_terminal_size((120, 20)).columns
+            status = status[: max(1, term_width - 1)]
+            # \r returns cursor to col 0; \033[2K clears the entire line
+            sys.stdout.write("\r\033[2K" + status)
             sys.stdout.flush()
 
     except KeyboardInterrupt:
